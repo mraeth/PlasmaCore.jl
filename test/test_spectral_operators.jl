@@ -69,3 +69,11 @@ using FFTW: fft, ifft
     @test_throws ArgumentError PlasmaCore.fourier_filter!(copy(data), grid, (4 => 0:0,))
     @test_throws ArgumentError PlasmaCore.fourier_filter!(copy(data), grid, (3 => 7:9,))
 end
+
+@testset "spectral workspace cache is keyed by array type" begin
+    grid = Grid([0.0, 0.0], [1.0, 1.0], [8, 8], 2)
+    a = zeros(8, 8)
+    b = view(zeros(8, 8), :, :)    # same shape and eltype, other array type
+    @test PlasmaCore._spectral_ws_key(a, grid) != PlasmaCore._spectral_ws_key(b, grid)
+    @test PlasmaCore._spectral_ws_key(a, grid) == PlasmaCore._spectral_ws_key(zeros(8, 8), grid)
+end

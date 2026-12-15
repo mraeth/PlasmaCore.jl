@@ -25,10 +25,22 @@ Base.similar(sf::ScalarField, ::Type{S}, dims::Dims) where {S} =
     ScalarField(similar(sf.data, S, dims))
 
 Base.BroadcastStyle(::Type{<:ScalarField}) = Broadcast.ArrayStyle{ScalarField}()
+# The result of a broadcast lives where its first ScalarField argument does (a device field gives a device field).
 Base.similar(
     bc::Broadcast.Broadcasted{Broadcast.ArrayStyle{ScalarField}},
     ::Type{ElType},
-) where {ElType} = ScalarField(similar(Array{ElType}, axes(bc)))
+) where {ElType} = _wrap_field(similar(_first_field(bc).data, ElType, axes(bc)))
+
+# Already allocated like an existing field: no conversion to the active backend (a no-op or a copy otherwise).
+_wrap_field(d::AbstractArray{DT,N}) where {DT,N} = ScalarField{DT,N,typeof(d)}(d)
+
+_first_field(bc::Broadcast.Broadcasted) = _first_field(bc.args)
+_first_field(args::Tuple) = _first_field(_first_field(args[1]), Base.tail(args))
+_first_field(sf::ScalarField) = sf
+_first_field(::Any) = nothing
+_first_field(::Nothing, rest::Tuple) = _first_field(rest)
+_first_field(found, ::Tuple) = found
+_first_field(args::Tuple{}) = nothing
 
 # Lets mean(vf::VectorField) (sum of ScalarField components / n) work generically.
 Base.:/(sf::ScalarField, n::Number) = ScalarField(sf.data ./ n)
