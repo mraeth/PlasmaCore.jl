@@ -70,3 +70,26 @@
         @test halved.data == sf.data ./ 2.0
     end
 end
+
+# A broadcast over fields keeps the array type of its first ScalarField argument (a device field stays on the device).
+struct WrappedArray{T,N} <: AbstractArray{T,N}
+    a::Array{T,N}
+end
+Base.size(w::WrappedArray) = size(w.a)
+Base.getindex(w::WrappedArray, i::Int...) = w.a[i...]
+Base.setindex!(w::WrappedArray, v, i::Int...) = (w.a[i...] = v)
+Base.similar(w::WrappedArray, ::Type{S}, dims::Dims) where {S} = WrappedArray(similar(w.a, S, dims))
+
+@testset "ScalarField broadcast follows the array type of the field" begin
+    a = ScalarField{Float64,2,WrappedArray{Float64,2}}(WrappedArray(ones(3, 4)))
+    b = ScalarField(ones(3, 4))
+    for r in (a .+ 1, 2 .* a, a .+ b, sin.(a), a .+ a .* 2)
+        @test r isa ScalarField
+        @test r.data isa WrappedArray
+        @test size(r) == (3, 4)
+    end
+    @test (b .+ 1).data isa Array
+    @test (b .+ a).data isa Array   # the first field decides
+    @test (a .+ 1.5f0).data isa WrappedArray
+    @test collect(a .+ 1) == fill(2.0, 3, 4)
+end

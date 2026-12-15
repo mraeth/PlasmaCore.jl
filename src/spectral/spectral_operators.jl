@@ -52,20 +52,20 @@ end
 
 
 # Shared cache for SpectralWorkspace objects keyed by grid shape.
-# Key: (size, eltype, ndims_x, delta_tuple)
+# Key: (array type, size, eltype, ndims_x, delta_tuple); the array type keeps CPU and device workspaces apart
 const _spectral_ws_cache = Dict{Any,Any}()
 const _spectral_ws_cache_lock = ReentrantLock()
 
 function _spectral_ws_key(arr::AbstractArray, grid::Grid)
     ndims_x = spatial_ndims(grid)
-    return (size(arr), eltype(arr), ndims_x, Tuple(grid.delta[1:ndims_x]))
+    return (typeof(arr), size(arr), eltype(arr), ndims_x, Tuple(grid.delta[1:ndims_x]))
 end
 
 """
     spectral_workspace(arr, grid) -> SpectralWorkspace
 
 FFT buffer, in-place plans and wavenumbers for arrays shaped like `arr` on `grid`, cached per
-(size, eltype, spatial dimensions, spacing). Pass it to the workspace forms of `differentiate!`,
+(array type, size, eltype, spatial dimensions, spacing). Pass it to the workspace forms of `differentiate!`,
 `div!`, `curl!`, `fft_spatial!` and `ifft_spatial!`, which are allocation-free.
 """
 function spectral_workspace(arr::AbstractArray, grid::Grid)
