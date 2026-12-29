@@ -23,6 +23,28 @@
         @test step(g.vaxes[2]) ≈ 2pi / 8
     end
 
+    @testset "boundaries of the x axes" begin
+        lo, hi, N = [0.0, -1.0, -5.0], [2.0, 1.0, 5.0], [9, 8, 10]
+        p = Grid(lo, hi, N, 2)
+        @test p.boundary === (Periodic(), Periodic())
+        @test p.delta == (hi .- lo) ./ N && !has_walls(p, 1)
+        g = Grid(lo, hi, N, 2; boundary = (Mirror(), Periodic()))
+        @test g isa PlasmaCore.CartGrid && g.boundary === (Mirror(), Periodic())
+        @test has_walls(g, 1) && !has_walls(g, 2)
+        @test g.delta == [2.0 / 8, 2.0 / 8, 1.0]
+        @test g.xaxes[1] == 0:0.25:2 && length(g.xaxes[1]) == 9      # walls included
+        @test g.xaxes[2] == p.xaxes[2] && g.vaxes == p.vaxes && g.max == p.max
+        @test Grid(lo, hi, N, 2; boundary = Mirror()).boundary === (Mirror(), Mirror())
+        r = Grid([0.0, 0, 0], [1.0, 5, 2pi], [5, 10, 8], 1; type = Polar, boundary = Mirror())
+        @test r isa PlasmaCore.PolarGrid && r.xaxes[1] == 0:0.25:1
+        a = PlasmaCore.Adapt.adapt(Array, g)
+        @test typeof(a) === typeof(g) && a.boundary === g.boundary
+        for b in ((Mirror(),), (Mirror(), :wall), (Mirror(), Periodic(), Periodic()))
+            @test_throws ArgumentError Grid(lo, hi, N, 2; boundary = b)
+        end
+        @test_throws ArgumentError Grid(lo, hi, [1, 8, 10], 2; boundary = (Mirror(), Periodic()))
+    end
+
     @testset "outer_product" begin
         v1 = [1.0, 2.0]
         v2 = [10.0, 20.0, 30.0]
@@ -47,6 +69,14 @@ end
     @test t.current_T ≈ T0 + 0.1
 
     @test continue_advection(t) == (t.current_T < t.final_T && t.step < t.nmax)
+
+    @test t.nmax == 10
+    nsteps(t) = (while continue_advection(t); advance!(t); end; t.step)
+    @test nsteps(SimulationTime(0.1, 1.0)) == 10
+    @test nsteps(SimulationTime(0.1, 1.0; nmax = 3)) == 3
+    @test nsteps(SimulationTime(1, 10; nmax = 3)) == 3
+    # restart at t = 0.5, step 50, with a larger dt
+    @test nsteps(SimulationTime(0.1, 1.0; current_T = 0.5, step = 50, nmax = 55)) == 55
 
     v1, state1 = iterate(t)
     @test v1 == 0.0

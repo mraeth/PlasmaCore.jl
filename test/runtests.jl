@@ -7,7 +7,8 @@ using PlasmaCore: ScalarField, VectorField, MatrixField, TensorField, TimeSeries
     zero_scalarfield_like, zero_vectorfield3, vectorfield_from_spatial_components,
     background_field, Moments, FieldSolution,
     backend_copy, use_cpu!, backend_synchronize!, DistributionGridImpl,
-    advance!, continue_advection
+    advance!, continue_advection,
+    Periodic, Mirror, has_walls, FD, Spectral, fft_spatial, ifft_spatial, spectral_wavenumbers, spectral_wavenumber_squared
 using Statistics: mean
 using LinearAlgebra
 

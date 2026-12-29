@@ -15,12 +15,27 @@ end
     return im * ctx.k[idxs[ctx.dir]]
 end
 
+_refuse_walls(dir) = throw(ArgumentError(
+    "x axis $dir of the grid has walls: spectral and periodic finite-difference operators need a periodic axis"))
+_check_periodic_axis(grid::Grid, dir) = has_walls(grid, dir) && _refuse_walls(dir)
+
+"""
+    spectral_wavenumbers(field_data, grid, dir)
+    spectral_wavenumbers(field_data, delta::Real, dir)
+
+Wavenumbers of the FFT of `field_data` along its dimension `dir` (Nyquist set to zero), for the periodic x axis `dir` of
+the grid (an axis with walls is refused), or for periodic nodes with the spacing `delta`.
+"""
 function spectral_wavenumbers(field_data::AbstractArray, grid::Grid, dir::Int)
-    T = real(eltype(field_data))
     1 <= dir <= length(grid.xaxes) ||
         throw(ArgumentError("direction $dir is outside the spatial grid dimensions"))
+    _check_periodic_axis(grid, dir)
+    return spectral_wavenumbers(field_data, grid.delta[dir], dir)
+end
+function spectral_wavenumbers(field_data::AbstractArray, delta::Real, dir::Int)
+    T = real(eltype(field_data))
     n = size(field_data, dir)
-    axis_length = n * grid.delta[dir]
+    axis_length = n * delta
     kvec = T.((2pi / axis_length) .* fftfreq(n, n))
     if iseven(n)
         kvec[n÷2+1] = zero(T)
@@ -33,6 +48,7 @@ end
 spatial_ndims(grid::Grid) = length(grid.xaxes)
 ncomponents(field::VectorField) = length(field)
 
+# Plans and wavenumbers per x axis; `nothing` on an axis with walls, where no spectral operation is possible.
 struct SpectralWorkspace{FB,FP,IP,KT,BK}
     fft_buf::FB
     fwd_plans::FP
@@ -44,28 +60,30 @@ end
 function SpectralWorkspace(arr::AbstractArray, grid::Grid)
     ndims_x = spatial_ndims(grid)
     fft_buf = similar(arr, Complex{eltype(arr)})
-    fwd_plans = ntuple(d -> plan_fft!(fft_buf, d), ndims_x)
-    inv_plans = ntuple(d -> plan_ifft!(fft_buf, d), ndims_x)
-    k = ntuple(d -> spectral_wavenumbers(arr, grid, d), ndims_x)
+    periodic(make) = ntuple(d -> has_walls(grid, d) ? nothing : make(d), ndims_x)
+    fwd_plans = periodic(d -> plan_fft!(fft_buf, d))
+    inv_plans = periodic(d -> plan_ifft!(fft_buf, d))
+    k = periodic(d -> spectral_wavenumbers(arr, grid, d))
     return SpectralWorkspace(fft_buf, fwd_plans, inv_plans, k, backend())
 end
 
 
 # Shared cache for SpectralWorkspace objects keyed by grid shape.
-# Key: (array type, size, eltype, ndims_x, delta_tuple); the array type keeps CPU and device workspaces apart
+# Key: (array type, size, eltype, ndims_x, delta_tuple, walls per axis); the array type keeps CPU and device workspaces apart
 const _spectral_ws_cache = Dict{Any,Any}()
 const _spectral_ws_cache_lock = ReentrantLock()
 
 function _spectral_ws_key(arr::AbstractArray, grid::Grid)
     ndims_x = spatial_ndims(grid)
-    return (typeof(arr), size(arr), eltype(arr), ndims_x, Tuple(grid.delta[1:ndims_x]))
+    return (typeof(arr), size(arr), eltype(arr), ndims_x, Tuple(grid.delta[1:ndims_x]),
+        map(has_walls, grid.boundary))
 end
 
 """
     spectral_workspace(arr, grid) -> SpectralWorkspace
 
 FFT buffer, in-place plans and wavenumbers for arrays shaped like `arr` on `grid`, cached per
-(array type, size, eltype, spatial dimensions, spacing). Pass it to the workspace forms of `differentiate!`,
+(array type, size, eltype, spatial dimensions, spacing, walls). Pass it to the workspace forms of `differentiate!`,
 `div!`, `curl!`, `fft_spatial!` and `ifft_spatial!`, which are allocation-free.
 """
 function spectral_workspace(arr::AbstractArray, grid::Grid)
@@ -109,6 +127,8 @@ end
 # --- Workspace forms (allocation-free, for solvers) -------------------------------------
 
 _ndims_x(ws::SpectralWorkspace) = length(ws.k)
+_check_periodic_axis(ws::SpectralWorkspace, dir) = ws.k[dir] === nothing && _refuse_walls(dir)
+_check_periodic_axes(x, ndims_x) = foreach(d -> _check_periodic_axis(x, d), 1:ndims_x)
 
 """
     differentiate!(out, field, ws::SpectralWorkspace, dir; negate = false)
@@ -116,6 +136,7 @@ _ndims_x(ws::SpectralWorkspace) = length(ws.k)
 Spectral `∂field/∂x_dir` (or its negative) into `out` with the given workspace.
 """
 function differentiate!(out, field, ws::SpectralWorkspace, dir::Int; negate::Bool = false)
+    _check_periodic_axis(ws, dir)
     _differentiate_fft!(_field_data(out), _field_data(field), ws.fft_buf, ws.fwd_plans[dir],
         ws.inv_plans[dir], ws.k[dir], dir, ws.backend, negate)
     return out
@@ -145,6 +166,7 @@ curl!(out::NTuple{3}, field::VectorField, ws::SpectralWorkspace, temp::AbstractA
 Forward FFT of `src` over the spatial dimensions into the complex array `dst`.
 """
 function fft_spatial!(dst::AbstractArray, src::AbstractArray, ws::SpectralWorkspace)
+    _check_periodic_axes(ws, _ndims_x(ws))
     @. ws.fft_buf = src
     for d = 1:_ndims_x(ws)
         ws.fwd_plans[d] * ws.fft_buf
@@ -159,6 +181,7 @@ end
 Inverse FFT of `src` over the spatial dimensions; the real part is written to `dst`.
 """
 function ifft_spatial!(dst::AbstractArray, src::AbstractArray, ws::SpectralWorkspace)
+    _check_periodic_axes(ws, _ndims_x(ws))
     @. ws.fft_buf = src
     for d = 1:_ndims_x(ws)
         ws.inv_plans[d] * ws.fft_buf
@@ -174,7 +197,7 @@ abstract type DerivativeOperator end
 """
     Spectral()
 
-FFT derivative along one axis (periodic). The default operator of `differentiate`, `grad`,
+FFT derivative along one axis, which must be periodic in the grid. The default operator of `differentiate`, `grad`,
 `div` and `curl`.
 """
 struct Spectral <: DerivativeOperator end
@@ -185,10 +208,12 @@ _differentiate_op!(out, f, grid, dir, ::Spectral, negate) =
 spatial_fft_dims(grid::Grid) = Tuple(1:spatial_ndims(grid))
 
 function fft_spatial(data::AbstractArray, grid::Grid)
+    _check_periodic_axes(grid, spatial_ndims(grid))
     return fft(data, spatial_fft_dims(grid))
 end
 
 function ifft_spatial(data::AbstractArray, grid::Grid)
+    _check_periodic_axes(grid, spatial_ndims(grid))
     return ifft(data, spatial_fft_dims(grid))
 end
 

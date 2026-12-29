@@ -74,11 +74,11 @@ function set_execution_space!(; alloc = nothing, exec = nothing)
     return nothing
 end
 
+include("core/boundaries.jl")
 include("core/grid.jl")
 include("core/time.jl")
 include("core/indexing.jl")
 include("core/fields.jl")
-include("core/boundaries.jl")
 include("core/timeseries.jl")
 include("kinetics/distribution.jl")
 include("spectral/spectral_operators.jl")
