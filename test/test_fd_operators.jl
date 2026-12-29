@@ -1,4 +1,4 @@
-using PlasmaCore: FD, Spectral, Periodic, Mirror, differentiate, differentiate!, grad, grad!
+using PlasmaCore: FD, Spectral, AbstractBoundary, Periodic, Mirror, differentiate, differentiate!, grad, grad!
 
 # Straightforward reference: fold the index by the boundary condition, then apply the stencil.
 function fd_reference(f::AbstractArray, dir::Int, op::FD{M}, dx) where {M}
@@ -30,6 +30,12 @@ end
     @test_throws ArgumentError FD(3)
     @test_throws ArgumentError FD(0)
     @test_throws ArgumentError FD(4, :periodic)
+end
+
+struct OtherBoundary <: AbstractBoundary end        # as a consumer package adds one
+@testset "boundaries: common supertype" begin
+    @test Periodic() isa AbstractBoundary && Mirror() isa AbstractBoundary
+    @test_throws ArgumentError FD(4, OtherBoundary())
 end
 
 @testset "FD operators: polynomial exactness (interior)" begin
