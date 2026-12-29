@@ -16,7 +16,7 @@ end
 end
 
 _refuse_walls(dir) = throw(ArgumentError(
-    "x axis $dir of the grid has walls: spectral operations along it need a periodic axis"))
+    "x axis $dir of the grid has walls: spectral and periodic finite-difference operators need a periodic axis"))
 _check_periodic_axis(grid::Grid, dir) = has_walls(grid, dir) && _refuse_walls(dir)
 
 """

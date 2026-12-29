@@ -91,6 +91,11 @@ end
     out, ws = similar(phi.data), PlasmaCore.spectral_workspace(phi.data, g)
     for op in (
         () -> differentiate(phi, g, 1),
+        () -> differentiate(phi, g, 1, FD(4)),
+        () -> PlasmaCore.differentiate!(out, phi, g, 1, FD(2); negate = true),
+        () -> grad(phi, g, (FD(4), Spectral())),
+        () -> div(E, g, (FD(4), Spectral())),
+        () -> curl(E, g, (FD(4), FD(4))),
         () -> grad(phi, g),
         () -> div(E, g),
         () -> curl(E, g),
@@ -108,6 +113,7 @@ end
     # the periodic axis works, also next to a finite difference across the walls
     dy = [cos(x) * cos(y) for x in g.xaxes[1], y in g.xaxes[2]]
     @test isapprox(differentiate(phi, g, 2).data, dy; atol = 1e-12)
+    @test isapprox(differentiate(phi, g, 2, FD(8)).data, dy; atol = 1e-2)
     d = grad(phi, g, (FD(4, Mirror()), Spectral()))
     @test isapprox(d[2].data, dy; atol = 1e-12) && all(iszero, d[1].data[[1, 9], :])
     @test PlasmaCore.fourier_filter!(copy(phi.data), g, (2 => 4:4,)) ≈ phi.data

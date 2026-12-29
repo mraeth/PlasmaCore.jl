@@ -7,7 +7,7 @@
 Central finite-difference first derivative of even `order` (stencil of `order + 1` nodes),
 `∂f/∂x_i ≈ Σ_k c_k (f_{i+k} - f_{i-k}) / Δx`. `FD(8)` is bsl6d's 9-point stencil
 `(4/5, -1/5, 4/105, -1/280)`. Nodes beyond the axis ends follow `bc`, `Periodic()` or
-`Mirror()`; the axis needs more than `order/2` nodes.
+`Mirror()`; the axis needs more than `order/2` nodes. A periodic `FD` refuses a grid axis with walls.
 """
 struct FD{M,BC} <: DerivativeOperator
     coeffs::NTuple{M,Float64}   # c_k, k = 1:M
@@ -51,6 +51,7 @@ function _differentiate_op!(out, f, grid, dir, op::FD{M}, negate) where {M}
     n = size(f, dir)
     n > M || throw(ArgumentError("$(op) needs more than $M nodes along axis $dir, got $n"))
     out === f && throw(ArgumentError("differentiate! with FD cannot work in place"))
+    op.bc isa Periodic && _check_periodic_axis(grid, dir)
     T = eltype(out)
     be = KernelAbstractions.get_backend(out)
     fd_derivative_kernel!(be)(

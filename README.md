@@ -150,7 +150,7 @@ grid.boundary   # one boundary per x axis
 `boundary` is one `AbstractBoundary` per x axis (a tuple), or one for all of them. The spacing follows it: a periodic axis
 has `Δ = L/N` and its last node at `etaMax - Δ`; an axis with walls (`Mirror()`) has `Δ = L/(N-1)`, with nodes on both
 walls. `has_walls(grid, d)` tells which one axis `d` is; a package that adds a boundary defines `has_walls` for it.
-The spectral operators refuse an axis with walls. The `FD` operators do not look at the grid's boundary: give them their own.
+The spectral operators and the periodic `FD(order)` refuse an axis with walls. `FD(order, Mirror())` runs on any axis.
 
 ```julia
 grid = Grid([0.0, 0.0], [1.0, 2π], [65, 64], 2; boundary = (Mirror(), Periodic()))   # xaxes[1] == 0:1/64:1
