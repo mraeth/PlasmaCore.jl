@@ -232,6 +232,7 @@ and `curl` an optional tuple with one operator per spatial axis (all `Spectral()
 finite difference of even `order` (`FD(8)` is bsl6d's 9-point stencil). Nodes beyond the axis ends
 follow `bc`: `Periodic()` (default) or `Mirror()`, the even reflection about the first and last node
 (`… 3, 2 | 1 … n | n-1, n-2 …`), so that the derivative vanishes on both walls.
+Both are subtypes of `AbstractBoundary`, which consumer packages extend with their own boundaries (`FD` rejects those).
 
 ```julia
 dphidx = differentiate(phi, grid, 1, FD(8, Mirror()))               # allocating
