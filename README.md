@@ -131,7 +131,7 @@ Steps are integers; physical times are optional and the only correct time axis w
 ### Grid
 
 ```julia
-Grid(etaMin, etaMax, N, nx; b0=1.0, Bdir=3, type=Cart)
+Grid(etaMin, etaMax, N, nx, b0=1.0, Bdir=3; type=Cart, boundary=Periodic())
 ```
 
 `etaMin`, `etaMax`, `N` are vectors over all dimensions (spatial first, then velocity). `nx` is the number of spatial dimensions.
@@ -144,6 +144,16 @@ grid.xaxes  # Tuple of spatial StepRangeLen axes
 grid.vaxes  # Tuple of velocity StepRangeLen axes
 grid.b0     # background field magnitude
 grid.Bdir   # background field direction (1, 2, or 3)
+grid.boundary   # one boundary per x axis
+```
+
+`boundary` is one `AbstractBoundary` per x axis (a tuple), or one for all of them. The spacing follows it: a periodic axis
+has `Δ = L/N` and its last node at `etaMax - Δ`; an axis with walls (`Mirror()`) has `Δ = L/(N-1)`, with nodes on both
+walls. `has_walls(grid, d)` tells which one axis `d` is; a package that adds a boundary defines `has_walls` for it.
+The spectral operators refuse an axis with walls. The `FD` operators do not look at the grid's boundary: give them their own.
+
+```julia
+grid = Grid([0.0, 0.0], [1.0, 2π], [65, 64], 2; boundary = (Mirror(), Periodic()))   # xaxes[1] == 0:1/64:1
 ```
 
 `CartGrid` = `Grid{...,Cart}`, `PolarGrid` = `Grid{...,Polar}` (polar velocity coordinates vp, φ).
@@ -169,7 +179,8 @@ Physics attributes (mass, charge, initialization, moments) are not part of `Dist
 ### SimulationTime
 
 ```julia
-t = SimulationTime(dt, final_T)
+t = SimulationTime(dt, final_T)               # stops at final_T, after round(final_T/dt) steps at most
+t = SimulationTime(dt, final_T; nmax = 100)   # after 100 steps at most
 ```
 
 Iterable and indexable. Use `advance!` inside a hand-rolled loop, or `for τ in t` for a simple time sweep:
@@ -217,11 +228,12 @@ Remove Fourier modes along periodic axes (bins are 0-based DFT indices; `N/2` is
 ```julia
 fourier_filter!(E[1], grid; remove = (1 => 31:33, 2 => 31:33))   # N = 64: three bins around Nyquist
 ```
-The transform is a periodic DFT of the node values, so apply it only to periodic axes.
+The transform is a periodic DFT of the node values, so an axis with walls is refused.
 
 Wavenumber access:
 ```julia
 k  = spectral_wavenumbers(phi.data, grid, 1)   # 1D wavenumber vector
+k  = spectral_wavenumbers(a, Δ, 1)              # the same for periodic nodes of spacing Δ, without a grid
 k2 = spectral_wavenumber_squared(phi, grid)     # |k|²  (for Poisson solvers)
 ```
 
@@ -308,7 +320,7 @@ julia --project=. test/runtests.jl
 - **No exports**: all names are accessed as `PlasmaCore.X` or via explicit `using PlasmaCore: X`.
 - **A genuine 3-level `AbstractArray` hierarchy**: `ScalarField` (over the spatial grid), `TensorField`/`VectorField`/`MatrixField` (over the tensor-component axis), and `TimeSeries` (over an integer time axis) are each real `AbstractArray` subtypes over their own axis — not a single flat type overloading `[]` to mean different things per rank. This is why `mean`/`sum`/broadcasting/`map`/slicing work uniformly at every level with no bespoke methods, at the cost of `ScalarField * ScalarField` needing an explicit elementwise override (see [Fields](#fields)) to avoid colliding with `LinearAlgebra`'s generic matrix multiplication.
 - **Float32 on Metal**: `use_metal!()` installs an allocator that downcasts `Float64` arrays to `Float32` on upload. Design simulation code with `DT` type parameters to run on any precision.
-- **Cached spectral workspaces**: keyed by array size, element type, and grid delta. No FFT plan is rebuilt on repeated calls.
+- **Cached spectral workspaces**: keyed by array size, element type, grid delta and walls. No FFT plan is rebuilt on repeated calls.
 - **Adapt-compatible grid**: `Grid` implements `Adapt.adapt_structure`, so it can be passed directly into GPU kernels via KernelAbstractions. `ScalarField`/`TensorField` do not implement it themselves — GPU residency is controlled per-array via `backend_array`/`backend_copy` instead (see [Backend management](#backend-management)).
 
 ## License

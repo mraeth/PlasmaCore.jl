@@ -77,3 +77,39 @@ end
     @test PlasmaCore._spectral_ws_key(a, grid) != PlasmaCore._spectral_ws_key(b, grid)
     @test PlasmaCore._spectral_ws_key(a, grid) == PlasmaCore._spectral_ws_key(zeros(8, 8), grid)
 end
+
+@testset "spectral operators refuse an axis with walls" begin
+    lo, hi = [0.0, 0.0], [pi, 2pi]
+    g = Grid(lo, hi, [9, 8], 2; boundary = (Mirror(), Periodic()))
+    f(x, y) = cos(x) * (1 + sin(y))
+    phi = ScalarField([f(x, y) for x in g.xaxes[1], y in g.xaxes[2]])
+    E = VectorField([phi, phi])
+    # a periodic grid of the same shape and spacing must not share the workspace
+    p = Grid(lo, [9pi / 8, 2pi], [9, 8], 2)
+    @test p.delta[1] ≈ g.delta[1]
+    differentiate(phi, p, 1)
+    out, ws = similar(phi.data), PlasmaCore.spectral_workspace(phi.data, g)
+    for op in (
+        () -> differentiate(phi, g, 1),
+        () -> grad(phi, g),
+        () -> div(E, g),
+        () -> curl(E, g),
+        () -> fft_spatial(phi.data, g),
+        () -> ifft_spatial(complex(phi.data), g),
+        () -> spectral_wavenumbers(phi.data, g, 1),
+        () -> spectral_wavenumber_squared(phi, g),
+        () -> PlasmaCore.differentiate!(out, phi, ws, 1),
+        () -> PlasmaCore.fft_spatial!(complex(out), phi.data, ws),
+        () -> PlasmaCore.ifft_spatial!(out, complex(phi.data), ws),
+        () -> PlasmaCore.fourier_filter!(copy(phi.data), g, (1 => 4:5,)),
+    )
+        @test_throws ArgumentError op()
+    end
+    # the periodic axis works, also next to a finite difference across the walls
+    dy = [cos(x) * cos(y) for x in g.xaxes[1], y in g.xaxes[2]]
+    @test isapprox(differentiate(phi, g, 2).data, dy; atol = 1e-12)
+    d = grad(phi, g, (FD(4, Mirror()), Spectral()))
+    @test isapprox(d[2].data, dy; atol = 1e-12) && all(iszero, d[1].data[[1, 9], :])
+    @test PlasmaCore.fourier_filter!(copy(phi.data), g, (2 => 4:4,)) ≈ phi.data
+    @test spectral_wavenumbers(phi.data, g.delta[1], 1) ≈ spectral_wavenumbers(phi.data, p, 1)
+end

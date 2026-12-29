@@ -16,7 +16,7 @@ end
 function SimulationTime(
     dt::T,
     final_T::T;
-    nmax::Integer = typemax(Int),
+    nmax::Integer = round(Int, final_T / dt),
     current_T = zero(T),
     step::Integer = 0,
     phase = zero(T),
@@ -28,7 +28,7 @@ function SimulationTime(
         final_T,
         Int(step),
         T(phase),
-        Int(round(Int, final_T/dt)),
+        Int(nmax),
         time_ns(),
         nothing,
     )

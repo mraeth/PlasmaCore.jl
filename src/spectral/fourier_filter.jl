@@ -6,8 +6,7 @@ Zero Fourier modes of `field` (a `ScalarField` or an array) along periodic axes.
 (`0` is the mean, `N/2` the Nyquist bin), e.g. `remove = (1 => 31:33, 2 => 31:33)` on
 `N = 64` removes the three bins around the Nyquist bin of axes 1 and 2, as bsl6d does.
 
-The transform is a periodic DFT of the node values: apply it only to periodic axes
-(a mirror axis would be filtered as if it were periodic). Bins should be symmetric
+The transform is a periodic DFT of the node values: an axis with walls in the grid is refused. Bins should be symmetric
 about `N/2` (bin `m` pairs with `N - m`), otherwise the imaginary part is discarded.
 """
 function fourier_filter!(data::AbstractArray, grid::Grid, remove::Tuple)
@@ -16,6 +15,7 @@ function fourier_filter!(data::AbstractArray, grid::Grid, remove::Tuple)
     for (axis, bins) in remove
         1 <= axis <= ndims_x ||
             throw(ArgumentError("axis $axis is outside the spatial grid dimensions"))
+        _check_periodic_axis(grid, axis)
         n = size(data, axis)
         all(b -> 0 <= b < n, bins) ||
             throw(ArgumentError("bins $bins outside 0:$(n - 1) for axis $axis"))
